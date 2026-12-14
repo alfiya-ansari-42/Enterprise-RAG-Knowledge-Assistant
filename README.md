@@ -2,437 +2,499 @@
 
 # Enterprise RAG Knowledge Assistant
 
-**Ask questions about your company documents and get answers grounded in the source, with page-level citations.**
+**An AI-powered knowledge assistant that turns company documents into searchable, source-backed answers.**
+
+Created by **Alfiya Ansari**  
+[GitHub Profile](https://github.com/alfiya-ansari-42)
 
 ![Python](https://img.shields.io/badge/Python-FastAPI-009688?logo=fastapi&logoColor=white)
-![Qdrant](https://img.shields.io/badge/Vector%20DB-Qdrant-DC244C)
-![Sentence Transformers](https://img.shields.io/badge/Embeddings-Sentence%20Transformers-FF9D00)
+![React](https://img.shields.io/badge/Frontend-React%2019-61DAFB?logo=react&logoColor=black)
+![TypeScript](https://img.shields.io/badge/Language-TypeScript-3178C6?logo=typescript&logoColor=white)
+![RAG](https://img.shields.io/badge/AI-Retrieval%20Augmented%20Generation-6C5CE7)
+![Qdrant](https://img.shields.io/badge/Vector%20Database-Qdrant-DC382D)
 ![OpenAI](https://img.shields.io/badge/LLM-OpenAI-412991?logo=openai&logoColor=white)
-![React](https://img.shields.io/badge/Frontend-React%20%2B%20TypeScript-61DAFB?logo=react&logoColor=black)
-![JWT](https://img.shields.io/badge/Auth-JWT-000000?logo=jsonwebtokens&logoColor=white)
 
 </div>
 
 ---
 
-## The problem
+## Project overview
 
-Every company has a pile of PDFs: handbooks, policies, procedures, approval rules. The answer to *"how many quotations do I need for a 25,000-credit purchase?"* is in there somewhere, but finding it means opening the right file, searching the right page, and hoping you read it correctly.
+Enterprise RAG Knowledge Assistant is an AI-powered application that allows users to upload company documents, explore their contents, and ask questions in natural language.
 
-A general-purpose chatbot doesn't help either. It hasn't read *your* documents, so it will either guess or make something up.
+Instead of searching through long PDF files manually, users can ask questions and receive answers grounded in relevant document passages. Each answer includes source references and page numbers, making it easier to verify the information.
 
-**This project solves that with Retrieval-Augmented Generation (RAG).** You upload your PDFs. The system breaks them into small pieces, turns each piece into a vector that captures its meaning, and stores them in a vector database. When you ask a question, it finds the most relevant pieces and gives *only those* to the language model, with strict instructions to answer from them alone and cite where each fact came from.
+The application combines **Retrieval-Augmented Generation (RAG)**, semantic search, vector storage, document processing, and a conversational interface.
 
-The result: answers you can trust, because every one of them points back to a page you can check.
+### What the application offers
 
-In this README I'll walk through the app the way a user experiences it, screen by screen, and explain what the code does at each step. All screenshots use the sample document in [`sample_data/`](sample_data/), a 19-page fictional company handbook for "Northstar".
+- **Document upload:** Upload PDF knowledge-base documents through a simple interface.
+- **Document processing:** Extract text page by page and prepare it for semantic search.
+- **Semantic retrieval:** Find document passages based on meaning rather than exact keyword matches.
+- **Grounded AI answers:** Generate answers using retrieved document context.
+- **Page-level citations:** See which document pages support an answer.
+- **AI topic discovery:** Explore the main subjects in an uploaded document and use suggested questions.
+- **Follow-up questions:** Continue exploring a topic through related questions.
+- **Session analytics:** View activity and source-reference statistics for the current session.
+- **PIN-based access:** Protect application features with a shared access PIN and expiring sessions.
 
-### Contents
+This repository includes a fictional 19-page company handbook for **Northstar**, which is used in the screenshots and walkthrough.
+
+---
+
+## Contents
 
 - [The big picture](#the-big-picture)
-- [Walkthrough: from login to a cited answer](#walkthrough-from-login-to-a-cited-answer)
+- [Application walkthrough](#application-walkthrough)
   - [1. Welcome screen](#1-welcome-screen)
-  - [2. Access PIN and secure sessions](#2-access-pin-and-secure-sessions)
-  - [3. The chat home](#3-the-chat-home)
-  - [4. Uploading a document](#4-uploading-a-document)
-  - [5. What happens during ingestion](#5-what-happens-during-ingestion)
-  - [6. The document library](#6-the-document-library)
+  - [2. Access PIN](#2-access-pin)
+  - [3. Chat home](#3-chat-home)
+  - [4. Uploading documents](#4-uploading-documents)
+  - [5. Document processing](#5-document-processing)
+  - [6. Document library](#6-document-library)
   - [7. AI topic discovery](#7-ai-topic-discovery)
-  - [8. Asking a question](#8-asking-a-question)
-  - [9. Following up](#9-following-up)
+  - [8. Asking questions and viewing sources](#8-asking-questions-and-viewing-sources)
+  - [9. Follow-up questions](#9-follow-up-questions)
   - [10. Session analytics](#10-session-analytics)
-- [Design decisions](#design-decisions)
-- [Tech stack](#tech-stack)
-- [Project structure](#project-structure)
+- [How the RAG workflow works](#how-the-rag-workflow-works)
+- [Technology stack](#technology-stack)
+- [Project structure and file descriptions](#project-structure-and-file-descriptions)
 - [API reference](#api-reference)
-- [Running it locally](#running-it-locally)
-- [Limitations and future work](#limitations-and-future-work)
+- [Run locally](#run-locally)
+- [Data handling and security](#data-handling-and-security)
+- [Limitations and future improvements](#limitations-and-future-improvements)
+- [Author](#author)
 
 ---
 
 ## The big picture
 
-The system has two pipelines: one runs when you **upload** a document, the other when you **ask** a question.
+The application has two main workflows: **document ingestion** and **question answering**.
 
 ```mermaid
 flowchart TB
-    subgraph Ingestion["📥 Ingestion (on upload)"]
-        A[PDF upload] --> B[Validate<br/>type, size, PDF header]
-        B --> C[Extract text page by page<br/>PyMuPDF]
-        C --> D[Split into overlapping chunks<br/>1000 chars, 150 overlap]
-        D --> E[Embed each chunk<br/>all-MiniLM-L6-v2, 384 dims]
-        E --> F[(Qdrant<br/>vector database)]
-        C --> T[AI topic discovery<br/>OpenAI]
+    subgraph Ingestion["Document ingestion"]
+        A[Upload PDF] --> B[Validate document]
+        B --> C[Extract text page by page]
+        C --> D[Split text into overlapping chunks]
+        D --> E[Generate semantic embeddings]
+        E --> F[(Qdrant vector database)]
+        C --> G[AI topic discovery]
+        G --> H[Save document topics]
     end
 
-    subgraph Query["💬 Question answering"]
-        Q[User question] --> QE[Embed the question]
-        QE --> S[Find the top 5 most similar chunks<br/>cosine similarity ≥ 0.30]
-        F --> S
-        S --> L[OpenAI answers using<br/>ONLY those chunks]
-        L --> V[Validate cited sources<br/>and follow-up questions]
-        V --> R[Answer + page citations<br/>+ related questions]
+    subgraph QA["Question answering"]
+        Q[User asks a question] --> QE[Generate question embedding]
+        QE --> R[Retrieve relevant document chunks]
+        F --> R
+        R --> V[Apply relevance threshold]
+        V --> L[Generate answer using retrieved context]
+        L --> S[Validate source references]
+        S --> O[Answer with page citations and related questions]
     end
 ```
 
-The backend is **FastAPI**. Each step is a small service in `backend/app/services/`. The frontend is **React + TypeScript**, built with Vite.
+The project is organised into two main applications:
 
-Now let's follow a user through the app.
+- **Backend:** A FastAPI application responsible for document processing, embeddings, vector search, retrieval, AI responses, authentication, and API endpoints.
+- **Frontend:** A React and TypeScript application that provides the user interface for authentication, document management, chat, and analytics.
+
+The central principle is simple: **retrieve relevant document evidence first, then ask the language model to answer from that evidence.**
 
 ---
 
-## Walkthrough: from login to a cited answer
+## Application walkthrough
+
+The following walkthrough follows the same order as the screenshots included in this repository. All screenshots are preserved in `docs/screenshots/`.
 
 ### 1. Welcome screen
 
-When you open the app, it asks for your name. The sidebar is already visible, with three areas: **Chat**, **Documents** and **Analytics**.
+When users open the application, they are welcomed and asked to enter their name. The interface introduces the assistant and provides navigation to the main application areas.
 
 ![Welcome screen](docs/screenshots/01-welcome.png)
 
 ![Entering a name](docs/screenshots/02-enter-name.png)
 
-**Behind the scenes:** the name only personalises the interface ("Hello, Alfiya Ansari!"). It's kept in the browser's `sessionStorage`, so it lasts for the browser session and is gone when the tab closes. Real access control happens in the next step.
+The name personalises the interface for the current browser session. Access to the protected application features is handled separately through the PIN authentication step.
 
----
+### 2. Access PIN
 
-### 2. Access PIN and secure sessions
-
-Company documents shouldn't be open to anyone who finds the URL, so the app asks for a shared **access PIN**.
+The application uses a shared access PIN before users can access protected features.
 
 ![Access PIN screen](docs/screenshots/03-access-pin.png)
 
 ![PIN entered](docs/screenshots/04-pin-entered.png)
 
-**Behind the scenes:** this is a small but complete authentication flow.
+After successful verification, the backend issues a signed session token. The frontend uses this token when communicating with protected API endpoints. Sessions expire according to the configured duration.
 
-1. The frontend sends the PIN to `POST /api/v1/auth/verify-pin` (`api/routes/auth.py`).
-2. The backend compares it with `ACCESS_PIN` from `.env` using `secrets.compare_digest`, a constant-time comparison, so the response time doesn't leak how many characters were right.
-3. If it matches, `core/security.py` creates a signed **JWT** (HS256) that expires after `SESSION_EXPIRY_HOURS` (12 by default):
+### 3. Chat home
 
-```python
-payload = {"sub": "authorized_user", "exp": expires_at}
-token = jwt.encode(payload, settings.session_secret_key, algorithm="HS256")
-```
-
-4. The frontend stores the token in `sessionStorage` and sends it as `Authorization: Bearer <token>` with every request.
-
-On the server, protection is applied **per router** in `main.py`, so no endpoint can accidentally be left open:
-
-```python
-app.include_router(documents.router, prefix="/api/v1/documents",
-                   dependencies=[Depends(get_current_user)])
-app.include_router(chat.router, prefix="/api/v1/chat",
-                   dependencies=[Depends(get_current_user)])
-```
-
-Only `/auth` and `/health` are public. If a token is missing, invalid or expired, the API returns `401`, and the frontend clears the session and asks for the PIN again.
-
----
-
-### 3. The chat home
-
-After logging in, you land on the chat. It greets you by name and offers a few example questions to start with. The **Connected** badge in the top right shows that the backend is reachable.
+After authentication, users arrive at the chat interface. It provides a conversational starting point and example questions to help users understand how to interact with the knowledge assistant.
 
 ![Chat home](docs/screenshots/05-chat-home.png)
 
-**Behind the scenes:** the badge comes from a call to the public `GET /api/v1/health` endpoint when the app loads.
+The application also displays the backend connection status. Users can move between Chat, Documents, and Analytics from the navigation area.
 
-The chat can't answer anything useful yet, though, because the knowledge base is empty. So let's add a document.
+### 4. Uploading documents
 
----
+The Documents area allows users to upload PDF files using a drag-and-drop interface or file selection.
 
-### 4. Uploading a document
+![Documents page before upload](docs/screenshots/06-documents-empty.png)
 
-The **Documents** page has a drag-and-drop area for PDFs (up to 20 MB) and a library of everything uploaded so far. It's empty for now.
+The application validates the uploaded file before processing it. The current implementation supports PDF files up to 20 MB.
 
-![Documents page, empty](docs/screenshots/06-documents-empty.png)
+### 5. Document processing
 
-After you upload the Northstar handbook, the app confirms the result: 19 pages, 30,784 characters extracted, and text found on all 19 pages.
+After upload, the application extracts the document's text and prepares it for semantic retrieval.
 
 ![Document processed](docs/screenshots/07-document-processed.png)
 
-That confirmation hides most of the interesting work. Here's what happened in those few seconds.
+The confirmation screen displays information about the processed document, including its page count and extracted text details.
 
----
+Behind the scenes, the document passes through several stages:
 
-### 5. What happens during ingestion
+1. PDF validation.
+2. Page-by-page text extraction.
+3. Text chunking with overlapping sections.
+4. Semantic embedding generation.
+5. Vector storage in Qdrant.
+6. Document metadata and chunk storage.
+7. AI-powered topic discovery.
 
-`POST /api/v1/documents/upload` (`api/routes/documents.py`) runs the whole ingestion pipeline.
+Each text chunk retains document and page information so that retrieved passages can later be connected to their original source.
 
-**Step 1: validation.** Before any processing, the file is checked four ways: it has a filename, it ends in `.pdf`, it's under 20 MB, and its first bytes are really `%PDF-`. That last check catches files that were renamed to `.pdf` but are something else.
+### 6. Document library
 
-**Step 2: text extraction.** `pdf_service.py` uses **PyMuPDF** to read the text **page by page** and keeps each page number. This is what makes page-level citations possible later. Password-protected PDFs are rejected with a clear message.
-
-**Step 3: chunking.** A whole page is too much to send to the model, and too broad to match a specific question. So `chunking_service.py` splits each page into chunks of about **1,000 characters**, with a **150-character overlap** between neighbours:
-
-```python
-DEFAULT_CHUNK_SIZE = 1000
-DEFAULT_CHUNK_OVERLAP = 150
-```
-
-The overlap means a sentence that crosses a chunk boundary still appears whole in at least one chunk. The splitter also prefers to cut at a space, so words aren't broken in half. Every chunk keeps its `document_id`, `filename` and `page_number`.
-
-**Step 4: embeddings.** `embedding_service.py` turns each chunk into a list of 384 numbers using the **`all-MiniLM-L6-v2`** sentence-transformer model. Texts with similar *meaning* end up with similar vectors, even if they use different words. The model runs **locally**, so creating embeddings costs nothing and document text isn't sent anywhere for this step. The vectors are normalised, so cosine similarity works directly.
-
-**Step 5: storage.** Three things are saved:
-- the vectors and their metadata in **Qdrant** (`vector_store.py`), running in embedded mode and stored on disk in `data/qdrant_storage/`, so no separate database server is needed,
-- the chunk text in `data/chunks.json`, and
-- the document's details (pages, size, topics, upload time) in `data/documents.json`.
-
-**If anything fails, nothing is left half-saved.** The upload route wraps storage in a rollback: if writing to Qdrant fails, it deletes the vectors, chunks, metadata and saved PDF again. You never end up with a document that appears in the library but can't be searched.
-
----
-
-### 6. The document library
-
-The library now shows the Northstar handbook with its size, page count, character count, the number of **AI topics** found, and its status.
+Uploaded documents appear in the Document Library with details such as file size, page count, extracted text information, discovered topics, and processing status.
 
 ![Document library](docs/screenshots/08-document-library.png)
 
-**Delete** removes the document *everywhere*: its vectors in Qdrant, its chunks, its metadata and the stored PDF. This way, deleted documents can never show up in an answer.
-
-**Explore Topics** opens something extra that was prepared during upload.
-
----
+Users can explore the topics discovered for a document or delete a document. Deletion removes the document's associated stored information so that it is no longer available for retrieval.
 
 ### 7. AI topic discovery
 
-A new user often doesn't know what's *in* a document, so they don't know what to ask. Topic discovery solves that: during upload, the app asks the AI to summarise the document and map out its main subjects.
+The assistant analyses the uploaded document to identify its main subjects and make the knowledge base easier to explore.
 
 ![AI topic discovery](docs/screenshots/09-ai-topic-discovery.png)
 
-For the Northstar handbook it found **12 topics**, from procurement to IT support to information security. Each has a short description and the **pages** where it's covered. Expanding a topic with **+** shows suggested questions, and clicking one sends it straight to the chat.
+For the fictional Northstar handbook, the application identifies topics such as procurement, IT support, and information security.
 
-**Behind the scenes:** `topic_discovery_service.py` sends the extracted text (up to 100,000 characters) to OpenAI with a strict **JSON schema**: a `document_summary`, plus a list of topics, each with a `title`, `description`, `page_numbers` and `suggested_questions`. The result is cleaned up (page numbers checked against the real document, duplicate questions removed, at most 12 topics) and saved with the document's metadata.
+Each topic includes a description, relevant page references, and suggested questions. Users can select a suggested question to start a conversation about that subject.
 
-This step is deliberately **separate from the RAG pipeline**. If topic discovery fails, for example because of an API timeout, the upload still succeeds and the document is still fully searchable. Only the topic panel is missing.
+Topic discovery is an additional feature alongside the core RAG workflow. If topic discovery is unavailable, the document can still be processed and searched.
 
----
+### 8. Asking questions and viewing sources
 
-### 8. Asking a question
+Once a document has been processed, users can ask questions in natural language.
 
-Now the real test. A realistic question, with three parts:
+For example:
 
-> *A department wants to purchase equipment worth 25,000 credits. How many quotations are required, who must approve the purchase, and what documentation must be maintained?*
+> A department wants to purchase equipment worth 25,000 credits. How many quotations are required, who must approve the purchase, and what documentation must be maintained?
 
 ![Grounded answer with sources](docs/screenshots/10-grounded-answer.png)
 
-The answer covers all three parts: at least 3 written quotations, approval from the department head and the Procurement Manager, and the full list of documents to keep. Below it are the **sources**, pages 10, 11 and 17 of the handbook, and three **related questions** to explore next.
+The assistant retrieves relevant passages from the uploaded handbook and uses them to prepare an answer. The response includes source references and page numbers, allowing users to open the original document and verify the information.
 
-**Behind the scenes:** this is the core of RAG. The request goes to `POST /api/v1/chat/ask` (`api/routes/chat.py`).
+If the knowledge base does not contain enough relevant information, the assistant can indicate that it cannot answer from the available documents rather than presenting an unsupported response.
 
-**Retrieval** (`retrieval_service.py`). The question is embedded with the same model as the chunks, and Qdrant returns the **top 5** most similar chunks. Any chunk with a cosine similarity below **0.30** is dropped, so weakly related text never reaches the model:
+### 9. Follow-up questions
 
-```python
-query_embedding = generate_embedding(query.strip())
-results = search_similar_chunks(query_embedding=query_embedding, limit=top_k)
-relevant_results = [c for c in results if c["score"] >= min_similarity_score]
-```
-
-If *no* chunk passes, the system says it couldn't find the information, without calling the language model at all.
-
-**Generation** (`llm_service.py`). Each remaining chunk is labelled with a source ID (`S1`, `S2`, ...) and sent to OpenAI with strict rules. A few of them:
-
-```text
-1. Never invent facts or use outside knowledge.
-3. If the answer is not supported, set answerable to false.
-6. Include only source IDs that directly support the answer.
-8. Never invent source IDs.
-```
-
-The response must follow a **JSON schema** with four fields: `answerable`, `answer`, `source_ids` and `related_questions`.
-
-**Verification.** The code doesn't simply trust the model's output:
-- Every returned source ID is checked against the IDs that were actually sent. Invented IDs are discarded.
-- Only the chunks the model *cited* become sources in the answer, not all five that were retrieved. That's why this answer shows 3 sources, not 5.
-- Sources are de-duplicated by file and page.
-- Related questions are cleaned: empty ones, duplicates, and repeats of the original question are removed, with at most 3 kept.
-
-So the page numbers under each answer aren't decoration. They're the actual passages the answer was built from.
-
----
-
-### 9. Following up
-
-Clicking a related question asks it immediately. Here, *"When should the purchase order be issued in relation to supplier work?"*:
+After answering, the assistant can suggest related questions that help users explore the same subject further.
 
 ![Follow-up question](docs/screenshots/11-follow-up-question.png)
 
-The answer is short and exact (before work begins, except in an approved emergency), and it cites a single page. Each follow-up runs the full retrieval and generation pipeline again, so the user can move through a whole policy area one click at a time.
+Selecting a related question starts another retrieval and answer-generation cycle. The new response includes its own supporting sources.
 
----
+This makes it possible to explore a policy, procedure, or company guideline through a natural conversation.
 
 ### 10. Session analytics
 
-The **Analytics** page summarises the current session: conversations started, questions asked, source references returned, and the backend status.
+The Analytics area provides an overview of activity during the current session.
 
 ![Analytics](docs/screenshots/12-analytics.png)
 
-These numbers are calculated in the browser from the current session. As the page itself notes, persistent analytics and retrieval evaluation would be a next step.
+The page displays session-level information such as conversations started, questions asked, source references returned, and backend status.
+
+The current implementation calculates these statistics for the active session. Persistent, organisation-wide analytics are a possible future enhancement.
 
 ---
 
-## Design decisions
+## How the RAG workflow works
 
-- **Grounded by design, and verified in code.** The prompt tells the model to use only the given context, and the code then checks its citations and removes anything invalid. The answer is never more trustworthy than the checks behind it.
-- **A similarity threshold before the LLM.** Chunks below 0.30 cosine similarity are dropped, and if nothing is relevant, the model isn't called at all. This reduces both hallucinations and API costs.
-- **Page-aware chunking.** Chunks never span pages, so every citation points to one specific page.
-- **Local embeddings.** `all-MiniLM-L6-v2` runs on your machine: free, fast, and document text isn't sent to a third party for indexing. Only the few chunks needed for an answer are sent to OpenAI.
-- **Embedded vector database.** Qdrant runs inside the Python process and stores data on disk, so there's no extra server to install.
-- **Consistent writes and deletes.** Uploads roll back on failure, and deletes clean up vectors, chunks, metadata and the file together.
-- **Optional features fail safely.** Topic discovery can fail without breaking the upload.
-- **Simple but real authentication.** A shared PIN, a constant-time comparison, signed and expiring JWTs, and protection applied at the router level.
+Retrieval-Augmented Generation combines document search with language-model responses. In this project, the workflow is designed to keep answers connected to the uploaded knowledge base.
+
+| Stage | What happens |
+|---|---|
+| Document ingestion | The PDF is validated and its text is extracted page by page. |
+| Chunking | Extracted text is divided into smaller, overlapping sections. |
+| Embedding generation | A sentence-transformer model converts each chunk into a semantic vector. |
+| Vector storage | Vectors and metadata are stored in Qdrant for similarity search. |
+| Question embedding | The user's question is converted into a vector using the same embedding model. |
+| Retrieval | Qdrant finds the most relevant document chunks. |
+| Relevance filtering | Chunks below the configured similarity threshold are excluded. |
+| Answer generation | OpenAI receives the question and relevant passages and generates a structured response. |
+| Source verification | Returned source identifiers are checked against the passages supplied to the model. |
+| Final response | The user receives an answer with supporting document pages and related questions. |
+
+### Grounded answers and citations
+
+The assistant is instructed to answer using the retrieved document context rather than relying on unrelated outside knowledge.
+
+The application also validates source identifiers returned by the model. Invalid references are discarded, and the displayed citations are based on the passages selected to support the answer.
+
+This approach helps make answers more transparent and easier to verify. It does not guarantee that every generated interpretation is correct, so important answers should still be checked against the original document.
 
 ---
 
-## Tech stack
+## Technology stack
 
 | Layer | Technologies |
-| --- | --- |
-| **Backend** | Python, FastAPI, Uvicorn, Pydantic Settings |
-| **PDF processing** | PyMuPDF |
-| **Embeddings** | sentence-transformers (`all-MiniLM-L6-v2`), PyTorch |
-| **Vector database** | Qdrant (embedded, on-disk) |
-| **LLM** | OpenAI API with JSON-schema structured outputs |
-| **Authentication** | Shared PIN + JWT (PyJWT) |
-| **Frontend** | React 19, TypeScript, Vite |
+|---|---|
+| Backend framework | Python, FastAPI, Uvicorn |
+| PDF processing | PyMuPDF |
+| Text processing | Python |
+| Embeddings | Sentence Transformers, `all-MiniLM-L6-v2`, PyTorch |
+| Vector database | Qdrant |
+| Language model | OpenAI API |
+| Data validation | Pydantic |
+| Authentication | JWT, PyJWT |
+| Frontend | React 19, TypeScript |
+| Frontend tooling | Vite |
+| API communication | Axios |
 
 ---
 
-## Project structure
+## Project structure and file descriptions
 
-```
-Enterprise-RAG-Knowledge-Assistant/
-├── backend/
-│   ├── app/
-│   │   ├── main.py                        # FastAPI app, CORS, router registration and protection
-│   │   ├── core/
-│   │   │   ├── config.py                  # Settings loaded from backend/.env
-│   │   │   └── security.py                # JWT creation and validation
-│   │   ├── api/routes/
-│   │   │   ├── auth.py                    # POST /auth/verify-pin
-│   │   │   ├── health.py                  # GET  /health
-│   │   │   ├── documents.py               # Upload, list, details, delete
-│   │   │   └── chat.py                    # POST /chat/ask
-│   │   └── services/
-│   │       ├── pdf_service.py             # Page-by-page text extraction
-│   │       ├── chunking_service.py        # Overlapping, page-aware chunks
-│   │       ├── embedding_service.py       # Sentence-transformer embeddings
-│   │       ├── vector_store.py            # Qdrant storage, search and delete
-│   │       ├── retrieval_service.py       # Top-K search with similarity threshold
-│   │       ├── llm_service.py             # Grounded answers and source checks
-│   │       ├── topic_discovery_service.py # AI document summary and topics
-│   │       ├── document_service.py        # Document metadata (documents.json)
-│   │       └── chunk_store.py             # Chunk text (chunks.json)
-│   ├── requirements.txt
-│   └── .env.example
-│
-├── frontend/
-│   ├── src/
-│   │   ├── App.tsx                        # Login flow, chat, navigation, analytics
-│   │   ├── components/
-│   │   │   ├── chat/ChatWindow.tsx
-│   │   │   └── documents/                 # FileUploader, DocumentLibrary (with topics)
-│   │   ├── services/                      # API calls (health, chat, documents)
-│   │   └── styles/global.css
-│   ├── package.json
-│   └── .env.example
-│
-├── docs/screenshots/                      # Images used in this README
-├── sample_data/
-│   └── Northstar_Complete_Fictional_Company_Knowledge_Base.pdf
-└── README.md
-```
+The project is separated into backend and frontend modules. Each module has a specific responsibility, making the application easier to understand and maintain.
 
-The `data/` and `backend/data/` folders (vector database, chunks, metadata and uploaded PDFs) are created automatically on the first upload and are not tracked in Git.
+### Backend
+
+The backend contains the API, application configuration, authentication, and services that power the RAG workflow.
+
+| File / folder | Responsibility |
+|---|---|
+| `backend/app/main.py` | Creates the FastAPI application, configures CORS, and registers API routes with their access protection. |
+| `backend/app/core/config.py` | Loads application settings and environment variables. |
+| `backend/app/core/security.py` | Handles access-token creation, validation, and authenticated user checks. |
+| `backend/app/api/routes/auth.py` | Verifies the shared access PIN and provides the authentication endpoint. |
+| `backend/app/api/routes/health.py` | Provides an endpoint for checking backend availability. |
+| `backend/app/api/routes/documents.py` | Handles document upload, listing, document details, and deletion requests. |
+| `backend/app/api/routes/chat.py` | Receives user questions and returns AI-generated answers with source references. |
+| `backend/app/services/pdf_service.py` | Extracts text from PDF documents while retaining page information. |
+| `backend/app/services/chunking_service.py` | Splits extracted document text into smaller, overlapping chunks. |
+| `backend/app/services/embedding_service.py` | Generates semantic embeddings for document chunks and user questions. |
+| `backend/app/services/vector_store.py` | Manages vector storage, similarity search, and deletion operations in Qdrant. |
+| `backend/app/services/retrieval_service.py` | Finds relevant document passages for a user's question and applies relevance filtering. |
+| `backend/app/services/llm_service.py` | Communicates with OpenAI to generate answers grounded in retrieved document context and handle source references. |
+| `backend/app/services/topic_discovery_service.py` | Generates document summaries, topic descriptions, page references, and suggested questions. |
+| `backend/app/services/document_service.py` | Manages document metadata and document-level information. |
+| `backend/app/services/chunk_store.py` | Manages the stored text chunks used by the retrieval workflow. |
+| `backend/requirements.txt` | Lists the Python packages required by the backend. |
+| `backend/.env.example` | Provides an example configuration for backend environment variables. |
+
+### Frontend
+
+The frontend provides the interface through which users upload documents, manage the knowledge base, ask questions, and view analytics.
+
+| File / folder | Responsibility |
+|---|---|
+| `frontend/src/App.tsx` | Controls the main application flow, authentication interface, navigation, and page state. |
+| `frontend/src/main.tsx` | Initialises the React application and renders the main app. |
+| `frontend/src/components/chat/ChatWindow.tsx` | Displays the conversation interface, messages, answers, and related questions. |
+| `frontend/src/components/documents/FileUploader.tsx` | Provides the PDF upload interface. |
+| `frontend/src/components/documents/DocumentLibrary.tsx` | Displays uploaded documents and their available document-management and topic-exploration actions. |
+| `frontend/src/services/api.ts` | Configures the shared API client and backend connection. |
+| `frontend/src/services/documentService.ts` | Handles frontend requests related to document upload and management. |
+| `frontend/src/services/chatService.ts` | Handles chat and question-answering API requests. |
+| `frontend/src/styles/global.css` | Contains global application styles. |
+| `frontend/index.html` | Provides the HTML entry point for the frontend. |
+| `frontend/vite.config.ts` | Configures the Vite development and build tooling. |
+| `frontend/package.json` | Defines frontend dependencies and available scripts. |
+| `frontend/.env.example` | Provides example frontend environment configuration. |
+| `frontend/tsconfig.json` | Defines TypeScript compiler settings. |
+| `frontend/src/vite-env.d.ts` | Provides Vite-specific TypeScript environment declarations. |
+
+### Supporting project files
+
+| Path | Responsibility |
+|---|---|
+| `docs/screenshots/` | Contains the application screenshots used throughout this README. |
+| `sample_data/Northstar_Complete_Fictional_Company_Knowledge_Base.pdf` | Fictional company handbook used to demonstrate document ingestion, topic discovery, and question answering. |
+| `.gitignore` | Specifies files and folders that should not be tracked by Git. |
+| `README.md` | Main project documentation. |
+
+Application data such as uploaded PDFs, document metadata, text chunks, and Qdrant storage is created locally as the application runs. These generated files are not part of the documented source-code modules.
 
 ---
 
 ## API reference
 
-Interactive docs are available at **http://localhost:8000/docs** while the backend is running. 🔒 marks endpoints that need a Bearer token.
+Interactive API documentation is available at:
+
+**http://localhost:8000/docs**
+
+The main endpoints are:
 
 | Method | Endpoint | Description |
-| --- | --- | --- |
-| `GET` | `/` | API status |
-| `GET` | `/api/v1/health` | Health check |
-| `POST` | `/api/v1/auth/verify-pin` | Check the access PIN, returns a JWT |
-| `POST` 🔒 | `/api/v1/documents/upload` | Upload and index a PDF |
-| `GET` 🔒 | `/api/v1/documents/` | List all documents |
-| `GET` 🔒 | `/api/v1/documents/{document_id}` | Document details, including topics |
-| `DELETE` 🔒 | `/api/v1/documents/{document_id}` | Delete a document and all its data |
-| `POST` 🔒 | `/api/v1/chat/ask` | Ask a question (`question`, optional `top_k`, 1–20) |
+|---|---|---|
+| `GET` | `/` | API status. |
+| `GET` | `/api/v1/health` | Backend health check. |
+| `POST` | `/api/v1/auth/verify-pin` | Verifies the access PIN and returns a session token. |
+| `POST` | `/api/v1/documents/upload` | Uploads and processes a PDF document. |
+| `GET` | `/api/v1/documents/` | Lists uploaded documents. |
+| `GET` | `/api/v1/documents/{document_id}` | Returns document details, including discovered topics. |
+| `DELETE` | `/api/v1/documents/{document_id}` | Deletes a document and its associated stored data. |
+| `POST` | `/api/v1/chat/ask` | Accepts a question and returns a grounded answer with sources. |
+
+Document and chat endpoints require a valid Bearer token.
 
 ---
 
-## Running it locally
+## Run locally
 
-**Prerequisites:** Python 3.11+, Node.js 20+, and an OpenAI API key.
+### Prerequisites
 
-**1. Clone**
+- Python 3.11 or newer
+- Node.js 20 or newer
+- npm
+- An OpenAI API key
+
+### 1. Clone the repository
 
 ```bash
 git clone https://github.com/alfiya-ansari-42/Enterprise-RAG-Knowledge-Assistant.git
 cd Enterprise-RAG-Knowledge-Assistant
 ```
 
-**2. Backend**
+### 2. Set up the backend
 
 ```bash
 cd backend
 python3 -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
+source .venv/bin/activate
+```
+
+On Windows, activate the environment with:
+
+```bash
+.venv\Scripts\activate
+```
+
+Install the dependencies:
+
+```bash
 pip install -r requirements.txt
+```
+
+Create the environment file:
+
+```bash
 cp .env.example .env
 ```
 
-Edit `backend/.env`:
+Update `backend/.env` with your own values:
 
 ```env
-OPENAI_API_KEY=your-openai-api-key-here
-OPENAI_MODEL=gpt-6-luna
+OPENAI_API_KEY=your-openai-api-key
+OPENAI_MODEL=your-model-name
 ACCESS_PIN=choose-a-pin
-SESSION_SECRET_KEY=a-long-random-string
+SESSION_SECRET_KEY=your-long-random-secret
 SESSION_EXPIRY_HOURS=12
 ```
 
-You can generate a secure secret with `python3 -c "import secrets; print(secrets.token_hex(32))"`.
-
-Start the API:
+Start the backend:
 
 ```bash
 uvicorn app.main:app --reload --port 8000
 ```
 
-> The first start takes a little longer: the embedding model (about 90 MB) is downloaded once and cached.
+The backend will be available at **http://localhost:8000**.
 
-**3. Frontend** (in a second terminal)
+The first startup may take longer because the sentence-transformer embedding model needs to be downloaded and cached.
+
+### 3. Set up the frontend
+
+Open a second terminal and navigate to the frontend directory:
 
 ```bash
 cd frontend
 npm install
+```
+
+Create the frontend environment file if required:
+
+```bash
+cp .env.example .env
+```
+
+Start the frontend:
+
+```bash
 npm run dev
 ```
 
-Open **http://localhost:5173**, enter your name and the PIN from your `.env`, go to **Documents**, and upload `sample_data/Northstar_Complete_Fictional_Company_Knowledge_Base.pdf`. Then try the question from the walkthrough.
+Open **http://localhost:5173** in your browser.
 
-> The backend accepts requests from `http://localhost:5173`. If the backend runs somewhere other than `http://localhost:8000`, copy `frontend/.env.example` to `frontend/.env` and set `VITE_API_BASE_URL`.
+### 4. Try the application
+
+1. Enter your name.
+2. Enter the access PIN configured in `backend/.env`.
+3. Open the Documents section.
+4. Upload `sample_data/Northstar_Complete_Fictional_Company_Knowledge_Base.pdf`.
+5. Explore the document library and discovered topics.
+6. Open Chat and ask a question about the handbook.
+7. Review the answer and its page-level source references.
+8. Explore related questions and the Analytics page.
 
 ---
 
-## Limitations and future work
+## Data handling and security
 
-- **PDFs with selectable text only.** Scanned PDFs (images of text) would need OCR.
-- **Single shared PIN.** There are no individual user accounts or per-user document permissions yet.
-- **JSON files for metadata.** Fine for a local project. A production version would use a proper database.
-- **Fixed retrieval settings.** Top-K and the 0.30 threshold are a sensible starting point, but should be tuned with a retrieval evaluation set.
-- **Session-only analytics.** Usage statistics aren't stored yet.
-- **Local deployment.** CORS and URLs are set up for `localhost`. Deploying it would need production configuration.
+The project includes several measures intended to keep document retrieval controlled and transparent:
+
+- **Access protection:** A shared PIN is verified by the backend, which issues a signed, expiring JWT for protected application requests.
+- **Document validation:** Uploaded files are checked for PDF format and size before processing.
+- **Local embeddings:** The `all-MiniLM-L6-v2` embedding model runs locally when creating document and question embeddings.
+- **Vector storage:** Qdrant stores document vectors and metadata locally in the application's configured storage.
+- **Context-based answers:** Only retrieved passages selected for a question are supplied to OpenAI for answer generation.
+- **Source checks:** The application validates source identifiers returned by the language model before displaying citations.
+- **Document deletion:** The deletion workflow removes the document's associated vectors, chunks, metadata, and stored PDF.
+
+**Important privacy note:** Local embedding generation does not mean that all document content remains exclusively on the local machine. The topic-discovery workflow sends extracted document text to the configured OpenAI API, and question answering sends retrieved document passages to the API. Review the information in your documents and the applicable provider data policies before using confidential or sensitive company material.
+
+The shared PIN is a basic access-control mechanism for this project. It is not a replacement for enterprise identity management, individual user accounts, or document-level permissions.
+
+---
+
+## Limitations and future improvements
+
+The current implementation is designed as a functional local project and can be extended in several ways:
+
+- **Scanned PDFs:** Add OCR support for documents that contain images of text rather than selectable text.
+- **User management:** Introduce individual accounts, roles, and document-level permissions instead of a shared PIN.
+- **Persistent analytics:** Store usage metrics and provide historical analytics across sessions.
+- **Database-backed metadata:** Replace JSON-based metadata storage with a production database.
+- **Retrieval evaluation:** Build an evaluation dataset to measure retrieval relevance and tune the similarity threshold and top-K settings.
+- **Production deployment:** Add production-ready environment configuration, hosting, monitoring, and deployment settings.
+
+---
+
+## Author
+
+**Alfiya Ansari**
+
+AI & Data Science Project Developer
+
+- GitHub: [@alfiya-ansari-42](https://github.com/alfiya-ansari-42)
+- Project: [Enterprise RAG Knowledge Assistant](https://github.com/alfiya-ansari-42/Enterprise-RAG-Knowledge-Assistant)
 
 ---
 
 <div align="center">
 
-**Enterprise RAG Knowledge Assistant**: answers you can trace back to the page.
+**Enterprise RAG Knowledge Assistant**
+
+*Ask questions. Explore company knowledge. Verify every answer against its source.*
 
 </div>
