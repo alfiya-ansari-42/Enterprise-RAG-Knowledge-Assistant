@@ -72,8 +72,9 @@ This repository includes a fictional 19-page company handbook for **Northstar**,
 The application has two main workflows: **document ingestion** and **question answering**.
 
 ```mermaid
-flowchart TB
+flowchart LR
     subgraph Ingestion["Document ingestion"]
+        direction TB
         A[Upload PDF] --> B[Validate document]
         B --> C[Extract text page by page]
         C --> D[Split text into overlapping chunks]
@@ -84,14 +85,16 @@ flowchart TB
     end
 
     subgraph QA["Question answering"]
+        direction TB
         Q[User asks a question] --> QE[Generate question embedding]
         QE --> R[Retrieve relevant document chunks]
-        F --> R
         R --> V[Apply relevance threshold]
         V --> L[Generate answer using retrieved context]
         L --> S[Validate source references]
         S --> O[Answer with page citations and related questions]
     end
+
+    F --> R
 ```
 
 The project is organised into two main applications:
