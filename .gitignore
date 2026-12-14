@@ -1,0 +1,51 @@
+# ===== Secrets =====
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!**/.env.example
+
+# ===== Python virtual environments =====
+.venv/
+.venv*/
+venv/
+env/
+**/.venv/
+**/.venv*/
+
+# ===== Python caches =====
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# ===== Node / frontend =====
+node_modules/
+dist/
+build/
+.vite/
+*.log
+npm-debug.log*
+
+# ===== ML model caches (sentence-transformers / Hugging Face) =====
+.cache/
+*.safetensors
+*.pt
+*.onnx
+
+# ===== Runtime data (recreated automatically when documents are uploaded) =====
+data/
+backend/data/
+
+# ===== OS / editor =====
+.DS_Store
+__MACOSX/
+.vscode/
+.idea/
+
+# ===== Archives =====
+*.zip
